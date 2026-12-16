@@ -183,9 +183,10 @@ def train_and_evaluate():
     fig, ax = plt.subplots(figsize=(5.5, 4.5))
     ConfusionMatrixDisplay(cm, display_labels=AAMI_CLASSES).plot(
         ax=ax, cmap="Blues", values_format="d", colorbar=False)
-    ax.set_title("Macierz pomyłek – DS2 (pacjenci spoza treningu)")
-    ax.set_xlabel("Klasa przewidziana")
-    ax.set_ylabel("Klasa prawdziwa")
+    # podpisy po angielsku – rysunek trafia do README
+    ax.set_title("Confusion matrix – DS2 (unseen patients)")
+    ax.set_xlabel("Predicted class")
+    ax.set_ylabel("True class (cardiologists)")
     fig.tight_layout()
     Path("docs/images").mkdir(parents=True, exist_ok=True)
     fig.savefig("docs/images/confusion_matrix.png", dpi=110)

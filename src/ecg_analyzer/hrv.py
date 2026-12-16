@@ -92,8 +92,13 @@ def poincare_sd(nn: np.ndarray):
     return sd1, sd2
 
 
-def plot_poincare(nn: np.ndarray, ax=None, title: str = "Wykres Poincarégo"):
-    """Rysuje wykres Poincarégo (w ms) z elipsą SD1/SD2. Zwraca oś."""
+def plot_poincare(nn: np.ndarray, ax=None, title: str = "Wykres Poincarégo",
+                  identity_label: str = "linia tożsamości"):
+    """Rysuje wykres Poincarégo (w ms) z elipsą SD1/SD2. Zwraca oś.
+
+    identity_label – opis linii tożsamości w legendzie (np. po angielsku
+    w dashboardzie i na rysunkach do README).
+    """
     import matplotlib.pyplot as plt
     from matplotlib.patches import Ellipse
 
@@ -104,7 +109,7 @@ def plot_poincare(nn: np.ndarray, ax=None, title: str = "Wykres Poincarégo"):
     ax.scatter(x, y, s=4, alpha=0.4)
 
     lo, hi = nn_ms.min() - 50, nn_ms.max() + 50
-    ax.plot([lo, hi], [lo, hi], "k--", lw=0.8, label="linia tożsamości")
+    ax.plot([lo, hi], [lo, hi], "k--", lw=0.8, label=identity_label)
 
     if len(nn_ms) >= 3:
         sd1, sd2 = poincare_sd(nn_ms)

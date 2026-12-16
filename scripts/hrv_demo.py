@@ -40,13 +40,15 @@ for key in ("mean_hr_bpm", "sdnn_ms", "rmssd_ms", "pnn50_pct"):
     err = (df[f"{key}_det"] - df[f"{key}_ref"]).abs()
     print(f"{key:12s} mediana |det - ref| = {err.median():.2f}, max = {err.max():.2f}")
 
-# Wykres Poincarégo: rytm zatokowy (100) vs migotanie przedsionków (201)
+# Wykres Poincarégo: rytm zatokowy (100) vs migotanie przedsionków (221)
+# (podpisy po angielsku – rysunek trafia do README)
 fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-for ax, rec, title in [(axes[0], "100", "100 – rytm zatokowy"),
-                       (axes[1], "221", "221 – migotanie przedsionków")]:
+for ax, rec, title in [(axes[0], "100", "Record 100 – sinus rhythm"),
+                       (axes[1], "221", "Record 221 – atrial fibrillation")]:
     ecg, fs, ann = load_mlii(rec)
     peaks, labels = annotated_beats(ann)
-    plot_poincare(nn_intervals(peaks, fs, labels, max_dev=1.0), ax=ax, title=title)
+    plot_poincare(nn_intervals(peaks, fs, labels, max_dev=1.0), ax=ax, title=title,
+                  identity_label="line of identity")
 fig.tight_layout()
 Path("docs/images").mkdir(parents=True, exist_ok=True)
 fig.savefig("docs/images/poincare.png", dpi=110)

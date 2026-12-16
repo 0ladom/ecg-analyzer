@@ -224,12 +224,7 @@ with right:
     st.subheader("Poincaré plot (NN intervals)")
     fig, ax = plt.subplots(figsize=(4.5, 4.5))
     if len(res["nn"]) >= 3:
-        plot_poincare(res["nn"], ax=ax, title="")
-        ax.set_xlabel("NN[n] [ms]")
-        ax.set_ylabel("NN[n+1] [ms]")
-        # plot_poincare ma polskie opisy – w angielskim UI podmieniamy legendę
-        handles, texts = ax.get_legend_handles_labels()
-        ax.legend(handles, ["line of identity"] + texts[1:], loc="upper left", fontsize=8)
+        plot_poincare(res["nn"], ax=ax, title="", identity_label="line of identity")
     else:
         ax.text(0.5, 0.5, "Too few normal-to-normal intervals", ha="center")
     st.pyplot(fig, width="stretch")
