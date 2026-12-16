@@ -5,21 +5,36 @@
 > It has not been clinically validated and must not be used for diagnosis, monitoring
 > or any other medical decision.
 
-An end-to-end ECG analysis pipeline built on the public
-[MIT-BIH Arrhythmia Database](https://physionet.org/content/mitdb/1.0.0/) from PhysioNet:
+Hi! I'm Aleksandra, a Biomedical Engineering student at Gdańsk University of Technology (Poland).
+I built this project to understand how ECG analysis really works: how a computer
+gets from a raw, noisy signal to *"this beat looks ventricular"* or *"this rhythm is irregular"*.
 
-1. **QRS detection**: Pan–Tompkins algorithm with adaptive thresholds and search-back.
-2. **Validation** against the cardiologists' reference annotations for all 44 non-paced records.
-3. **Heart rate and HRV**: RR/NN intervals, SDNN, RMSSD, pNN50 and a Poincaré plot.
-4. **Beat classification** into the AAMI classes (N, S, V, F, Q) with a Random Forest,
-   evaluated with the **inter-patient** DS1/DS2 split of de Chazal et al.
-5. **Rhythm flags**: tachycardia, bradycardia and irregular rhythm (possible atrial fibrillation).
-6. **Interactive Streamlit dashboard** that shows all of the above.
+It started as a single plot of one recording and grew, step by step, into a full pipeline that
+runs on the public [MIT-BIH Arrhythmia Database](https://physionet.org/content/mitdb/1.0.0/)
+from PhysioNet. Every step is checked against the annotations made by cardiologists, so the
+numbers below show what actually works and what doesn't.
+
+## What it does
+
+1. **Finds every heartbeat (QRS detection)** with the Pan–Tompkins algorithm, using adaptive
+   thresholds and search-back.
+2. **Checks itself** against the cardiologists' reference annotations on all 44 non-paced records.
+3. **Measures heart rate and HRV**: RR/NN intervals, SDNN, RMSSD, pNN50 and a Poincaré plot.
+4. **Classifies beats** into the AAMI classes (N, S, V, F, Q) with a Random Forest, evaluated with
+   the **inter-patient** DS1/DS2 split of de Chazal et al., i.e. on patients the model has never seen.
+5. **Flags rhythm problems**: tachycardia, bradycardia and irregular rhythm (possible atrial fibrillation).
+6. **Shows it all in an interactive Streamlit dashboard.**
 
 ![Dashboard – record 233 (test set)](docs/images/dashboard_233.png)
 
+**Highlights:** QRS detection reaches **99.66 % sensitivity and 99.71 % positive predictivity**
+on 100 733 annotated beats. Ventricular ectopic beats are recognised in unseen patients with
+**91.7 % sensitivity and 96.2 % PPV**. Some things work much less well, and the
+[results](#results) section explains why.
+
 ---
 
+<a id="results"></a>
 ## Results
 
 All numbers below come from the scripts in this repository. The CSV files are in [`results/`](results/).
@@ -116,6 +131,25 @@ rhythm: irregular, but not AF). This is a simple heuristic, not a validated AF d
 
 ---
 
+## What I learned
+
+- **A detector that looks perfect on one recording can fail badly on another.** My first version
+  used a single fixed threshold and worked flawlessly on record 100. On record 228 it found only
+  15 % of the beats, because a few huge ventricular beats "stole" the threshold. Switching to the
+  adaptive thresholds from the original Pan & Tompkins paper fixed it.
+- **How you evaluate matters as much as the model.** With a random train/test split the
+  classifier seems to recognise 97.6 % of supraventricular beats. On patients it has never seen,
+  it finds 19.3 %. Only the second number tells you how it would work on a new person.
+- **Real data is messy.** A large part of the errors comes from a handful of unusual records
+  (for example 232, with more atrial premature beats than normal ones). Looking at individual
+  failures taught me more than the averages did.
+
+## How this project was built
+
+I wrote the first stages myself (loading the data, filtering, the first Pan–Tompkins version and
+the logic for matching detections to annotations), and then developed the rest together with Claude Code, reviewing, running and testing every step. The commit history
+shows how the project grew, one stage at a time.
+
 ## Project structure
 
 ```
@@ -138,14 +172,14 @@ ecg-analyzer/
 └── docs/images/                # figures and screenshots
 ```
 
-Code comments and docstrings are written in Polish, the author's native language.
+Code comments and docstrings are written in Polish, my native language.
 
 ## How to run
 
 Requires **Python ≥ 3.12**.
 
 ```bash
-git clone <this-repo-url> ecg-analyzer && cd ecg-analyzer
+git clone https://github.com/<your-username>/ecg-analyzer.git && cd ecg-analyzer
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt          # also installs this package (pip install -e .)
