@@ -8,43 +8,17 @@ wyłączone z oceny – nie ma w nich pojedynczych zespołów QRS do policzenia
 (w MIT-BIH dotyczy to tylko nagrania 207).
 Wynik: tabela w konsoli i plik results/detection.csv.
 
-Uruchomienie:  python evaluate.py
+Uruchomienie:  python -m ecg_analyzer.evaluate
 """
 from pathlib import Path
 
 import pandas as pd
-import wfdb
 
-from detection import pan_tompkins
-from validation import beat_samples, match_beats, outside_episodes, rhythm_episodes
+from .data import RECORDS, load_mlii
+from .detection import pan_tompkins
+from .validation import beat_samples, match_beats, outside_episodes, rhythm_episodes
 
-DATA_DIR = Path("data/mitdb")
 RESULTS_DIR = Path("results")
-
-# 48 nagrań MIT-BIH; 102, 104, 107 i 217 pochodzą od pacjentów z rozrusznikiem
-# serca – impulsy stymulatora zaburzają detekcję, więc standardowo się je pomija.
-ALL_RECORDS = [
-    "100", "101", "102", "103", "104", "105", "106", "107", "108", "109",
-    "111", "112", "113", "114", "115", "116", "117", "118", "119", "121",
-    "122", "123", "124", "200", "201", "202", "203", "205", "207", "208",
-    "209", "210", "212", "213", "214", "215", "217", "219", "220", "221",
-    "222", "223", "228", "230", "231", "232", "233", "234",
-]
-PACED_RECORDS = {"102", "104", "107", "217"}
-RECORDS = [r for r in ALL_RECORDS if r not in PACED_RECORDS]
-
-
-def load_mlii(record_id: str):
-    """Wczytuje nagranie i zwraca (sygnał MLII, fs, adnotacje).
-
-    Kanał wybieramy po nazwie, bo w nagraniu 114 MLII jest w kanale 1,
-    a nie w kanale 0 jak w pozostałych.
-    """
-    path = str(DATA_DIR / record_id)
-    record = wfdb.rdrecord(path)
-    ann = wfdb.rdann(path, "atr")
-    channel = record.sig_name.index("MLII")
-    return record.p_signal[:, channel], record.fs, ann
 
 
 def evaluate_record(record_id: str, tol: float = 0.150) -> dict:

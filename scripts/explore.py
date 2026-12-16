@@ -1,14 +1,11 @@
 import numpy as np
-import wfdb
 import matplotlib.pyplot as plt
-from filters import bandpass
+from ecg_analyzer.data import load_mlii
+from ecg_analyzer.filters import bandpass
 
-record = wfdb.rdrecord("data/mitdb/100")
-ann = wfdb.rdann("data/mitdb/100", "atr")
+ecg, fs, ann = load_mlii("100")    # sygnał MLII, częstotliwość próbkowania, adnotacje
 
-fs = record.fs
-ecg = record.p_signal[:, 0]          # kolumna 0 = MLII
-ecg_raw = record.p_signal[:, 0]      # kolumna 0 = MLII
+ecg_raw = ecg
 ecg_filt = bandpass(ecg_raw, fs)
 n = int(10 * fs)                   
 t = np.arange(n) / fs              

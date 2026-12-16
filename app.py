@@ -13,14 +13,14 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from aami import AAMI_CLASSES, annotated_beats
-from classify import DS1, classify_beats, load_model
-from detection import pan_tompkins
-from evaluate import DATA_DIR, PACED_RECORDS, load_mlii
-from filters import bandpass
-from hrv import nn_intervals, plot_poincare, time_domain
-from rhythm import rhythm_flags
-from validation import match_beats
+from ecg_analyzer.aami import AAMI_CLASSES, annotated_beats
+from ecg_analyzer.classify import DS1, classify_beats, load_model
+from ecg_analyzer.detection import pan_tompkins
+from ecg_analyzer.data import DATA_DIR, PACED_RECORDS, load_mlii
+from ecg_analyzer.filters import bandpass
+from ecg_analyzer.hrv import nn_intervals, plot_poincare, time_domain
+from ecg_analyzer.rhythm import rhythm_flags
+from ecg_analyzer.validation import match_beats
 
 CLASS_NAMES = {
     "N": "N – normal",

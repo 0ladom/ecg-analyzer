@@ -11,10 +11,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from aami import annotated_beats
-from detection import pan_tompkins
-from evaluate import RECORDS, load_mlii
-from hrv import nn_intervals, plot_poincare, time_domain
+from ecg_analyzer.aami import annotated_beats
+from ecg_analyzer.detection import pan_tompkins
+from ecg_analyzer.data import RECORDS, load_mlii
+from ecg_analyzer.hrv import nn_intervals, plot_poincare, time_domain
 
 rows = []
 for rec in RECORDS:

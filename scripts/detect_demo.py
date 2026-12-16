@@ -1,13 +1,10 @@
 import numpy as np
-import wfdb
 import matplotlib.pyplot as plt
-from filters import bandpass
-from detection import adaptive_peaks, pan_tompkins
+from ecg_analyzer.data import load_mlii
+from ecg_analyzer.filters import bandpass
+from ecg_analyzer.detection import adaptive_peaks, pan_tompkins
 
-record = wfdb.rdrecord("data/mitdb/100")
-ann = wfdb.rdann("data/mitdb/100", "atr")
-fs = record.fs
-ecg = record.p_signal[:, 0]
+ecg, fs, ann = load_mlii("100")    # sygnał MLII, częstotliwość próbkowania, adnotacje
 
 # Etapy pośrednie (te same kroki co w detection.py)
 filtered = bandpass(ecg, fs, low=5.0, high=15.0)

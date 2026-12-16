@@ -15,7 +15,7 @@ konkretnych wartości, które u nowego pacjenta będą inne.
 import numpy as np
 import pandas as pd
 
-from filters import bandpass
+from .filters import bandpass
 
 # Okna względem szczytu R [s]
 QRS_WIN = (-0.10, 0.10)     # sam zespół QRS

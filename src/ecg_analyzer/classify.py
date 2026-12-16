@@ -12,10 +12,10 @@ Wtedy uderzenia tego samego pacjenta są i w treningu, i w teście, więc model
 Próg decyzji dla klasy S przesuwamy wagą (S_WEIGHT): las losowy nadal
 "woli" klasę N, a pobudzenia S wyglądają prawie jak N. Wagę dobrano
 walidacją krzyżową z grupowaniem po pacjentach WYŁĄCZNIE na DS1
-(python classify.py --tune), więc DS2 pozostaje uczciwym zbiorem testowym.
+(python -m ecg_analyzer.classify --tune), więc DS2 pozostaje uczciwym zbiorem testowym.
 
-Uruchomienie:  python classify.py          (trening + ocena)
-               python classify.py --tune   (dobór wagi klasy S na DS1)
+Uruchomienie:  python -m ecg_analyzer.classify          (trening + ocena)
+               python -m ecg_analyzer.classify --tune   (dobór wagi klasy S na DS1)
 Wyniki: results/classification*.csv, docs/images/confusion_matrix.png,
 model: models/beat_classifier.joblib
 """
@@ -31,9 +31,9 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import ConfusionMatrixDisplay, confusion_matrix
 from sklearn.model_selection import GroupKFold, train_test_split
 
-from aami import AAMI_CLASSES, annotated_beats
-from evaluate import load_mlii
-from features import extract_features
+from .aami import AAMI_CLASSES, annotated_beats
+from .data import load_mlii
+from .features import extract_features
 
 DS1 = ["101", "106", "108", "109", "112", "114", "115", "116", "118", "119",
        "122", "124", "201", "203", "205", "207", "208", "209", "215", "220",

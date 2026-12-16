@@ -1,6 +1,6 @@
 import numpy as np
 from scipy.signal import find_peaks
-from filters import bandpass
+from .filters import bandpass
 
 
 def adaptive_peaks(mwi: np.ndarray, fs: float):

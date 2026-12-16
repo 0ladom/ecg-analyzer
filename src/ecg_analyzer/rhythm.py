@@ -15,10 +15,18 @@ a ich usunięcie ukryłoby właśnie tę nieregularność, której szukamy.
 
 Uwaga: to heurystyka edukacyjna, a nie zwalidowany klinicznie detektor AF.
 
-Uruchomienie walidacji:  python rhythm.py
+Uruchomienie walidacji:  python -m ecg_analyzer.rhythm
 """
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+
+from .aami import annotated_beats
+from .classify import DS1, DS2, classify_beats, load_model
+from .data import load_mlii
+from .detection import pan_tompkins
+from .validation import rhythm_episodes
 
 TACHY_BPM = 100
 BRADY_BPM = 60
@@ -72,7 +80,6 @@ def rhythm_flags(peaks: np.ndarray, labels, fs: float, n_samples: int,
 
 def af_ground_truth(ann, windows: pd.DataFrame, fs: float) -> np.ndarray:
     """Czy okno jest w > 50% migotaniem/trzepotaniem przedsionków wg adnotacji."""
-    from validation import rhythm_episodes
     n = int(windows["end_s"].max() * fs) + 1
     af = np.zeros(n, dtype=bool)
     for name in ("(AFIB", "(AFL"):
@@ -84,14 +91,10 @@ def af_ground_truth(ann, windows: pd.DataFrame, fs: float) -> np.ndarray:
 
 def _window_table(records, use_detector: bool, bundle=None) -> pd.DataFrame:
     """Okna z flagami i prawdą o AF dla listy nagrań."""
-    from aami import annotated_beats
-    from evaluate import load_mlii
     frames = []
     for rec in records:
         ecg, fs, ann = load_mlii(rec)
         if use_detector:
-            from classify import classify_beats
-            from detection import pan_tompkins
             det, _ = pan_tompkins(ecg, fs)
             peaks, labels = classify_beats(ecg, fs, det, bundle)
         else:
@@ -111,12 +114,12 @@ def _af_metrics(w: pd.DataFrame, thr: float) -> dict:
     tp, fn = (flag & truth).sum(), (~flag & truth).sum()
     tn, fp = (~flag & ~truth).sum(), (flag & ~truth).sum()
     return {"thr": thr, "windows": len(w), "AF_windows": int(truth.sum()),
-            "Se": tp / (tp + fn), "Sp": tn / (tn + fp), "PPV": tp / (tp + fp)}
+            "Se": float(tp / (tp + fn)), "Sp": float(tn / (tn + fp)),
+            "PPV": float(tp / (tp + fp))}
 
 
 def tune_irregular_threshold(candidates=(0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40)):
     """Dobór progu na DS1 (adnotacje): maksimum średniej z Se i Sp."""
-    from classify import DS1
     w = _window_table(DS1, use_detector=False)
     res = pd.DataFrame([_af_metrics(w, t) for t in candidates])
     res["balanced"] = (res.Se + res.Sp) / 2
@@ -125,9 +128,6 @@ def tune_irregular_threshold(candidates=(0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.2
 
 
 if __name__ == "__main__":
-    from pathlib import Path
-
-    from classify import DS2, load_model
 
     print("Dobór progu nieregularności na DS1 (rytm z adnotacji):")
     best = tune_irregular_threshold()
