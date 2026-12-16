@@ -1,12 +1,4 @@
-"""Mapowanie symboli uderzeń MIT-BIH na klasy AAMI (norma ANSI/AAMI EC57).
-
-N – uderzenia normalne i zatokowe z blokiem odnogi (N, L, R) oraz
-    pobudzenia zastępcze (e, j),
-S – pobudzenia nadkomorowe przedwczesne/ektopowe (A, a, J, S),
-V – pobudzenia komorowe (V, E),
-F – zlanie pobudzenia komorowego i normalnego (F),
-Q – nieklasyfikowalne i stymulowane (/, f, Q).
-"""
+"""Symbole uderzeń MIT-BIH -> klasy AAMI (EC57): N, S, V, F, Q."""
 import numpy as np
 
 AAMI_MAP = {
@@ -20,7 +12,7 @@ AAMI_CLASSES = ["N", "S", "V", "F", "Q"]
 
 
 def annotated_beats(ann):
-    """Zwraca (indeksy próbek, klasy AAMI) dla adnotacji będących uderzeniami."""
+    """(próbki, klasy AAMI) – tylko adnotacje, które są uderzeniami."""
     pairs = [(s, AAMI_MAP[sym]) for s, sym in zip(ann.sample, ann.symbol)
              if sym in AAMI_MAP]
     samples = np.array([p[0] for p in pairs], dtype=int)

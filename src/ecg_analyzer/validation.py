@@ -1,25 +1,25 @@
 import numpy as np
 
-# Symbole uderzeń w MIT-BIH (wszystko inne to znaczniki: +, ~, |, " itd.)
+# symbole uderzeń; reszta (+, ~, |, " ...) to znaczniki
 BEAT_SYMBOLS = set("NLRBAaJSVrFejnE/fQ")
 
 
 def beat_samples(ann) -> np.ndarray:
-    """Zwraca indeksy próbek tylko dla adnotacji, które są uderzeniami."""
+    """Próbki tylko dla adnotacji, które są uderzeniami."""
     return np.array([s for s, sym in zip(ann.sample, ann.symbol) if sym in BEAT_SYMBOLS])
 
 
 def match_beats(det: np.ndarray, ref: np.ndarray, fs: float, tol: float = 0.150):
-    """Zwraca (TP, FP, FN). Każda detekcja może pasować tylko do jednej adnotacji."""
+    """(TP, FP, FN). Jedna detekcja pasuje max do jednej adnotacji."""
     if len(det) == 0:
         return 0, 0, len(ref)
 
     tol_samples = int(tol * fs)
-    used = np.zeros(len(det), dtype=bool)   # które detekcje już przypisano
+    used = np.zeros(len(det), dtype=bool)   # które detekcje są już zajęte
     tp = 0
     for r in ref:
         distances = np.abs(det - r).astype(float)
-        distances[used] = np.inf             # zajęte detekcje są wykluczone
+        distances[used] = np.inf             # zajęte odpadają
         min_idx = np.argmin(distances)
         if distances[min_idx] <= tol_samples:
             tp += 1
@@ -31,11 +31,10 @@ def match_beats(det: np.ndarray, ref: np.ndarray, fs: float, tol: float = 0.150)
 
 
 def rhythm_episodes(ann, rhythm: str, n_samples: int):
-    """Zwraca listę epizodów (start, koniec) danego rytmu, np. "(VFL".
+    """Epizody (start, koniec) danego rytmu, np. "(VFL".
 
-    W MIT-BIH zmiana rytmu to adnotacja '+' z opisem w aux_note,
-    np. "(N", "(AFIB", "(VFL". Epizod trwa do następnej zmiany rytmu
-    albo do końca nagrania (n_samples).
+    Zmiana rytmu w MIT-BIH to '+' z opisem w aux_note; epizod trwa
+    do następnej zmiany albo do końca nagrania.
     """
     changes = [(s, a.strip("\x00 ")) for s, a in zip(ann.sample, ann.aux_note)
                if a.startswith("(")]
@@ -48,7 +47,7 @@ def rhythm_episodes(ann, rhythm: str, n_samples: int):
 
 
 def outside_episodes(samples: np.ndarray, episodes) -> np.ndarray:
-    """Zostawia tylko próbki leżące poza podanymi epizodami."""
+    """Tylko próbki poza epizodami."""
     keep = np.ones(len(samples), dtype=bool)
     for start, end in episodes:
         keep &= ~((samples >= start) & (samples < end))

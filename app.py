@@ -1,9 +1,6 @@
-"""Dashboard Streamlit: analiza nagrania EKG z bazy MIT-BIH.
+"""Dashboard Streamlit: streamlit run app.py
 
-Uruchomienie:  streamlit run app.py
-
-Interfejs jest po angielsku (projekt w portfolio na GitHubie),
-komentarze w kodzie – po polsku.
+Interfejs po angielsku (portfolio), komentarze po polsku.
 """
 from pathlib import Path
 
@@ -39,13 +36,13 @@ st.set_page_config(page_title="ECG Analyzer – MIT-BIH", layout="wide")
 
 @st.cache_resource
 def get_model():
-    """Model wczytywany raz na cały czas działania aplikacji."""
+    """Model ładowany raz na całe działanie aplikacji."""
     return load_model()
 
 
 @st.cache_data(show_spinner="Analysing record...")
 def analyse(record_id: str) -> dict:
-    """Cały potok dla nagrania: detekcja -> klasyfikacja -> HRV -> flagi."""
+    """Cały potok: detekcja -> klasyfikacja -> HRV -> flagi."""
     ecg, fs, ann = load_mlii(record_id)
     detected, _ = pan_tompkins(ecg, fs)
     peaks, labels = classify_beats(ecg, fs, detected, get_model())
@@ -133,8 +130,8 @@ i0, i1 = int(start * fs), int((start + window) * fs)
 t = np.arange(i0, i1) / fs
 sig = res["clean"][i0:i1]
 
-# Altair rysuje płynnie do kilkunastu tysięcy punktów; przy długich oknach
-# rozrzedzamy sam przebieg (detekcje zostają w pełnej rozdzielczości)
+# Altair zwalnia przy dużej liczbie punktów –
+# rozrzedzam sam przebieg, detekcje zostają w pełnej rozdzielczości
 step = max(1, len(sig) // 8000)
 signal_df = pd.DataFrame({"time_s": t[::step], "mV": sig[::step]})
 

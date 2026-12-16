@@ -1,23 +1,11 @@
-"""Klasyfikacja uderzeń do klas AAMI (N, S, V, F, Q) lasem losowym.
+"""Klasyfikacja uderzeń AAMI (N, S, V, F, Q) lasem losowym.
 
-Podział między pacjentami według de Chazala i in. (2004):
-DS1 (trening) i DS2 (test) to rozłączne grupy 22 nagrań – żaden pacjent
-nie występuje w obu. Tak sprawdzamy, jak model radzi sobie z NOWYM pacjentem,
-czyli w sytuacji, w której naprawdę byłby używany.
+Trening na DS1, test na DS2 (de Chazal 2004) – różni pacjenci, czyli uczciwy test.
+Podział losowy liczę tylko dla porównania: jest zawyżony, bo model "zna" pacjentów.
+S_WEIGHT dobrana walidacją po pacjentach tylko na DS1.
 
-Dla porównania liczymy też wynik przy podziale losowym po uderzeniach.
-Wtedy uderzenia tego samego pacjenta są i w treningu, i w teście, więc model
-"rozpoznaje pacjenta", a nie typ uderzenia – wyniki są zawyżone.
-
-Próg decyzji dla klasy S przesuwamy wagą (S_WEIGHT): las losowy nadal
-"woli" klasę N, a pobudzenia S wyglądają prawie jak N. Wagę dobrano
-walidacją krzyżową z grupowaniem po pacjentach WYŁĄCZNIE na DS1
-(python -m ecg_analyzer.classify --tune), więc DS2 pozostaje uczciwym zbiorem testowym.
-
-Uruchomienie:  python -m ecg_analyzer.classify          (trening + ocena)
-               python -m ecg_analyzer.classify --tune   (dobór wagi klasy S na DS1)
-Wyniki: results/classification*.csv, docs/images/confusion_matrix.png,
-model: models/beat_classifier.joblib
+python -m ecg_analyzer.classify          (trening + ocena)
+python -m ecg_analyzer.classify --tune   (dobór wagi S)
 """
 from pathlib import Path
 
@@ -44,15 +32,14 @@ DS2 = ["100", "103", "105", "111", "113", "117", "121", "123", "200", "202",
 
 MODEL_PATH = Path("models/beat_classifier.joblib")
 
-# Mnożnik prawdopodobieństwa klasy S – wynik tune_s_weight() na DS1
+# mnożnik prawdopodobieństwa S (z tune_s_weight na DS1)
 S_WEIGHT = 3.0
 
 
 def build_dataset(records) -> pd.DataFrame:
-    """Cechy i etykiety AAMI dla uderzeń z adnotacji podanych nagrań.
+    """Cechy + etykiety z adnotacji.
 
-    Uczymy na pozycjach z adnotacji (standard w literaturze), żeby błędy
-    detektora nie mieszały się z błędami klasyfikatora.
+    Uczę na pozycjach z adnotacji, żeby błędy detektora nie mieszały się z klasyfikatorem.
     """
     frames = []
     for rec in records:
@@ -66,14 +53,10 @@ def build_dataset(records) -> pd.DataFrame:
 
 
 def make_model() -> RandomForestClassifier:
-    """Las losowy z wagami klas odwrotnie proporcjonalnymi do ich liczności.
-
-    Bez wag model nauczyłby się zawsze mówić "N" (to ~90% uderzeń) i miałby
-    świetną dokładność przy bezużytecznej czułości dla arytmii.
-    """
+    """Las losowy z wagami klas – bez nich mówiłby prawie zawsze 'N' (~90% uderzeń)."""
     return RandomForestClassifier(
         n_estimators=300,
-        min_samples_leaf=3,          # liście z min. 3 uderzeń – mniej przeuczenia
+        min_samples_leaf=3,          # min. 3 uderzenia w liściu – mniej przeuczenia
         class_weight="balanced_subsample",
         n_jobs=-1,
         random_state=42,
@@ -81,7 +64,7 @@ def make_model() -> RandomForestClassifier:
 
 
 def per_class_metrics(y_true, y_pred, classes=AAMI_CLASSES) -> pd.DataFrame:
-    """Czułość (Se) i PPV dla każdej klasy (jeden-przeciw-reszcie)."""
+    """Se i PPV dla każdej klasy (jedna vs reszta)."""
     rows = []
     for c in classes:
         tp = np.sum((y_true == c) & (y_pred == c))
@@ -98,28 +81,19 @@ def per_class_metrics(y_true, y_pred, classes=AAMI_CLASSES) -> pd.DataFrame:
 
 
 def predict_weighted(model, X, s_weight: float = S_WEIGHT) -> np.ndarray:
-    """Predykcja z przesuniętym progiem: prawdopodobieństwo S razy s_weight.
-
-    model.predict() wybiera klasę o największym prawdopodobieństwie;
-    tu przed wyborem wzmacniamy klasę S.
-    """
+    """Predykcja z prawdopodobieństwem S pomnożonym przez s_weight."""
     proba = model.predict_proba(X)
     weights = np.array([s_weight if c == "S" else 1.0 for c in model.classes_])
     return model.classes_[np.argmax(proba * weights, axis=1)]
 
 
 def tune_s_weight(candidates=(1, 2, 3, 5, 8)) -> float:
-    """Dobiera wagę klasy S walidacją krzyżową na DS1 (GroupKFold).
-
-    GroupKFold dzieli według nagrań, więc w każdej rundzie pacjenci
-    testowi są nowi dla modelu – tak jak w DS2. Kryterium: F1 klasy S
-    (średnia harmoniczna Se i PPV).
-    """
+    """Waga S z GroupKFold na DS1 (podział po nagraniach), kryterium: F1 klasy S."""
     ds1 = build_dataset(DS1)
     cols = feature_columns(ds1)
     X, y, groups = ds1[cols], ds1["label"].to_numpy(), ds1["record"].to_numpy()
 
-    # Prawdopodobieństwa "spoza treningu" dla każdego uderzenia DS1
+    # prawdopodobieństwa spoza treningu dla DS1
     proba = np.zeros((len(y), len(AAMI_CLASSES)))
     for tr, te in GroupKFold(n_splits=5).split(X, y, groups):
         m = make_model().fit(X.iloc[tr], y[tr])
@@ -141,12 +115,12 @@ def tune_s_weight(candidates=(1, 2, 3, 5, 8)) -> float:
 
 
 def feature_columns(df: pd.DataFrame):
-    """Nazwy kolumn z cechami (bez etykiety i numeru nagrania)."""
+    """Kolumny cech (bez label i record)."""
     return [c for c in df.columns if c not in ("label", "record")]
 
 
 def train_and_evaluate():
-    """Trening na DS1, test na DS2, porównanie z podziałem losowym."""
+    """DS1 -> DS2 + porównanie z podziałem losowym; zapisuje wyniki i model."""
     print("Ekstrakcja cech...")
     ds1 = build_dataset(DS1)
     ds2 = build_dataset(DS2)
@@ -157,20 +131,20 @@ def train_and_evaluate():
                         "DS2": ds2["label"].value_counts()})
           .reindex(AAMI_CLASSES).fillna(0).astype(int).to_string())
 
-    # --- Podział między pacjentami (właściwy) ---
+    # --- między pacjentami (właściwy test) ---
     model = make_model().fit(ds1[cols], ds1["label"])
     pred = predict_weighted(model, ds2[cols])
     inter = per_class_metrics(ds2["label"].to_numpy(), pred)
     acc = np.mean(pred == ds2["label"].to_numpy())
 
-    # --- Podział losowy po uderzeniach (dla porównania) ---
+    # --- losowo po uderzeniach (tylko porównanie) ---
     both = pd.concat([ds1, ds2], ignore_index=True)
     tr, te = train_test_split(both, test_size=0.3, random_state=42,
                               stratify=both["label"])
     rnd_pred = predict_weighted(make_model().fit(tr[cols], tr["label"]), te[cols])
     rnd = per_class_metrics(te["label"].to_numpy(), rnd_pred)
 
-    # --- Zapis wyników ---
+    # --- zapis ---
     Path("results").mkdir(exist_ok=True)
     inter.to_csv("results/classification.csv", index=False, float_format="%.4f")
     rnd.to_csv("results/classification_random_split.csv", index=False,
@@ -183,7 +157,7 @@ def train_and_evaluate():
     fig, ax = plt.subplots(figsize=(5.5, 4.5))
     ConfusionMatrixDisplay(cm, display_labels=AAMI_CLASSES).plot(
         ax=ax, cmap="Blues", values_format="d", colorbar=False)
-    # podpisy po angielsku – rysunek trafia do README
+    # podpisy po angielsku, bo do README
     ax.set_title("Confusion matrix – DS2 (unseen patients)")
     ax.set_xlabel("Predicted class")
     ax.set_ylabel("True class (cardiologists)")
@@ -195,8 +169,8 @@ def train_and_evaluate():
     importances.sort_values(ascending=False).to_csv(
         "results/feature_importance.csv", header=["importance"], float_format="%.4f")
 
-    # Model do dashboardu: uczony na DS1, żeby nagrania DS2 w dashboardzie
-    # pokazywały uczciwe działanie na "nowych" pacjentach
+    # model do dashboardu uczony na DS1 – nagrania z DS2
+    # pokazują działanie na nowych pacjentach
     MODEL_PATH.parent.mkdir(exist_ok=True)
     joblib.dump({"model": model, "columns": cols, "train_records": DS1}, MODEL_PATH)
 
@@ -213,17 +187,14 @@ def train_and_evaluate():
 
 
 def load_model():
-    """Wczytuje zapisany model; trenuje go, jeśli jeszcze nie istnieje."""
+    """Wczytuje model, a jak go jeszcze nie ma – trenuje."""
     if not MODEL_PATH.exists():
         train_and_evaluate()
     return joblib.load(MODEL_PATH)
 
 
 def classify_beats(ecg: np.ndarray, fs: float, peaks: np.ndarray, bundle=None):
-    """Klasyfikuje podane uderzenia (np. z detektora).
-
-    Zwraca (wyrównane pozycje szczytów, klasy AAMI).
-    """
+    """Klasyfikuje podane uderzenia. Zwraca (wyrównane szczyty, klasy AAMI)."""
     bundle = bundle or load_model()
     feats, aligned = extract_features(ecg, fs, peaks)
     labels = predict_weighted(bundle["model"], feats[bundle["columns"]])

@@ -1,21 +1,11 @@
-"""Proste flagi rytmu w oknach czasowych: tachykardia, bradykardia,
-nieregularny rytm (podejrzenie migotania przedsionków, AF).
+"""Flagi rytmu w oknach 30 s: tachykardia (> 100/min), bradykardia (< 60/min)
+i nieregularny rytm (RMSSD / śr. RR > IRREGULAR_THR -> możliwe AF).
 
-Reguły:
-- tachykardia: średnie tętno w oknie > 100 /min,
-- bradykardia: średnie tętno w oknie < 60 /min,
-- nieregularność: znormalizowany RMSSD (RMSSD / średni RR) odstępów
-  między uderzeniami nie-komorowymi > IRREGULAR_THR.
+Pomijam uderzenia V (pauza po V to nie AF), ale nie S – w AF klasyfikator często
+bierze zwykłe uderzenia za S i ich usunięcie schowałoby nieregularność.
+To prosta heurystyka, a nie zwalidowany detektor AF.
 
-Dlaczego pomijamy uderzenia komorowe (V) przy nieregularności?
-Pojedyncze pobudzenie V daje krótki RR i długą pauzę – to też "nieregularność",
-ale nie migotanie przedsionków. Uderzeń S nie pomijamy: w AF klasyfikator
-często myli zwykłe uderzenia z S (bo przychodzą w nieregularnych odstępach),
-a ich usunięcie ukryłoby właśnie tę nieregularność, której szukamy.
-
-Uwaga: to heurystyka edukacyjna, a nie zwalidowany klinicznie detektor AF.
-
-Uruchomienie walidacji:  python -m ecg_analyzer.rhythm
+python -m ecg_analyzer.rhythm
 """
 from pathlib import Path
 
@@ -30,13 +20,13 @@ from .validation import rhythm_episodes
 
 TACHY_BPM = 100
 BRADY_BPM = 60
-IRREGULAR_THR = 0.20          # dobrane na DS1, patrz tune_irregular_threshold()
+IRREGULAR_THR = 0.20          # dobrane na DS1 (tune_irregular_threshold)
 WINDOW_S = 30.0
-MIN_INTERVALS = 10            # mniej odstępów w oknie = za mało, by ocenić
+MIN_INTERVALS = 10            # mniej = za mało, żeby oceniać
 
 
 def window_irregularity(rr: np.ndarray) -> float:
-    """Znormalizowany RMSSD: zmienność kolejnych RR względem średniego RR."""
+    """RMSSD / średni RR."""
     if len(rr) < 3:
         return float("nan")
     return float(np.sqrt(np.mean(np.diff(rr) ** 2)) / np.mean(rr))
@@ -45,16 +35,13 @@ def window_irregularity(rr: np.ndarray) -> float:
 def rhythm_flags(peaks: np.ndarray, labels, fs: float, n_samples: int,
                  window_s: float = WINDOW_S,
                  irregular_thr: float = IRREGULAR_THR) -> pd.DataFrame:
-    """Dzieli nagranie na okna i dla każdego zwraca tętno i flagi.
-
-    peaks  – indeksy szczytów R, labels – klasy AAMI tych uderzeń.
-    """
+    """Tętno i flagi dla kolejnych okien. peaks – szczyty R, labels – ich klasy AAMI."""
     peaks = np.asarray(peaks)
     labels = np.asarray(labels)
     rr = np.diff(peaks) / fs
-    rr_end = peaks[1:]                          # odstęp "należy" do okna, w którym się kończy
+    rr_end = peaks[1:]                          # RR liczy się do okna, w którym się kończy
     non_v = (labels[:-1] != "V") & (labels[1:] != "V")
-    physio = (rr >= 0.25) & (rr <= 3.0)         # odrzucamy oczywiste artefakty
+    physio = (rr >= 0.25) & (rr <= 3.0)         # wyrzucam oczywiste artefakty
 
     rows = []
     step = int(window_s * fs)
@@ -79,7 +66,7 @@ def rhythm_flags(peaks: np.ndarray, labels, fs: float, n_samples: int,
 
 
 def af_ground_truth(ann, windows: pd.DataFrame, fs: float) -> np.ndarray:
-    """Czy okno jest w > 50% migotaniem/trzepotaniem przedsionków wg adnotacji."""
+    """Czy okno to w > 50% AF/AFL według adnotacji."""
     n = int(windows["end_s"].max() * fs) + 1
     af = np.zeros(n, dtype=bool)
     for name in ("(AFIB", "(AFL"):
@@ -90,7 +77,7 @@ def af_ground_truth(ann, windows: pd.DataFrame, fs: float) -> np.ndarray:
 
 
 def _window_table(records, use_detector: bool, bundle=None) -> pd.DataFrame:
-    """Okna z flagami i prawdą o AF dla listy nagrań."""
+    """Okna z flagami + prawda o AF dla listy nagrań."""
     frames = []
     for rec in records:
         ecg, fs, ann = load_mlii(rec)
@@ -107,7 +94,7 @@ def _window_table(records, use_detector: bool, bundle=None) -> pd.DataFrame:
 
 
 def _af_metrics(w: pd.DataFrame, thr: float) -> dict:
-    """Se i specyficzność flagi nieregularności względem adnotacji AF."""
+    """Se, Sp i PPV flagi nieregularności vs adnotacje AF."""
     w = w.dropna(subset=["irregularity"])
     flag = w["irregularity"] > thr
     truth = w["af_true"]
@@ -119,7 +106,7 @@ def _af_metrics(w: pd.DataFrame, thr: float) -> dict:
 
 
 def tune_irregular_threshold(candidates=(0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40)):
-    """Dobór progu na DS1 (adnotacje): maksimum średniej z Se i Sp."""
+    """Próg na DS1 (adnotacje): max (Se + Sp) / 2."""
     w = _window_table(DS1, use_detector=False)
     res = pd.DataFrame([_af_metrics(w, t) for t in candidates])
     res["balanced"] = (res.Se + res.Sp) / 2

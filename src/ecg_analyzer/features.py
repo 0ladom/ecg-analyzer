@@ -1,35 +1,25 @@
-"""Cechy pojedynczych uderzeń do klasyfikacji AAMI.
+"""Cechy uderzeń do klasyfikacji: rytm (RR) + kształt QRS.
 
-Dwie grupy cech:
-1. Rytm (odstępy RR) – pobudzenia przedwczesne (S, V) przychodzą za wcześnie
-   (krótki RR poprzedzający) i często po nich jest pauza (długi RR następny).
-2. Kształt (morfologia) zespołu QRS – pobudzenia komorowe (V) są szerokie
-   i zniekształcone, bo pobudzenie nie idzie układem przewodzącym.
-
-Ważne przy podziale między pacjentami: amplitudy i tętno bardzo różnią się
-między ludźmi, więc część cech normalizujemy względem danego nagrania
-(np. RR / średni RR pacjenta, korelacja z typowym uderzeniem pacjenta).
-Dzięki temu model uczy się "odstępstwa od normy tego pacjenta", a nie
-konkretnych wartości, które u nowego pacjenta będą inne.
+Część cech normalizuję do pacjenta (RR / mediana RR, korelacja z jego
+typowym uderzeniem) – model ma się uczyć odstępstwa od normy pacjenta,
+a nie konkretnych wartości, które u nowej osoby będą inne.
 """
 import numpy as np
 import pandas as pd
 
 from .filters import bandpass
 
-# Okna względem szczytu R [s]
-QRS_WIN = (-0.10, 0.10)     # sam zespół QRS
-BEAT_WIN = (-0.25, 0.40)    # całe uderzenie z falą T – do wzorca pacjenta
-N_QRS_POINTS = 20           # do ilu punktów zmniejszamy okno QRS
+# okna wokół R [s]
+QRS_WIN = (-0.10, 0.10)     # sam QRS
+BEAT_WIN = (-0.25, 0.40)    # całe uderzenie z T – do wzorca
+N_QRS_POINTS = 20           # QRS zmniejszony do tylu punktów
 
 
 def align_peaks(clean: np.ndarray, peaks: np.ndarray, fs: float,
                 search: float = 0.075) -> np.ndarray:
-    """Przesuwa każdy szczyt na maksimum |sygnału| w oknie ±search.
+    """Przesuwa szczyty na max |sygnału| w ±search.
 
-    Detektor i adnotacje mogą wskazywać nieco inne punkty zespołu
-    (zwłaszcza przy ujemnych QRS). Wyrównanie obu tą samą regułą sprawia,
-    że model uczony na adnotacjach widzi te same "kadry" co przy detekcjach.
+    Detekcje i adnotacje wyrównuję tak samo, żeby model widział te same "kadry".
     """
     w = int(search * fs)
     aligned = np.empty_like(peaks)
@@ -40,58 +30,54 @@ def align_peaks(clean: np.ndarray, peaks: np.ndarray, fs: float,
 
 
 def _windows(signal: np.ndarray, centers: np.ndarray, fs: float, win):
-    """Macierz wycinków sygnału (uderzenie × próbka) wokół podanych środków."""
+    """Wycinki sygnału (uderzenie × próbka) wokół środków."""
     offsets = np.arange(int(win[0] * fs), int(win[1] * fs))
     idx = centers[:, None] + offsets[None, :]
-    idx = np.clip(idx, 0, len(signal) - 1)      # brzegi: powielamy skrajną próbkę
+    idx = np.clip(idx, 0, len(signal) - 1)      # na brzegach powielam skrajną próbkę
     return signal[idx]
 
 
 def rr_features(peaks: np.ndarray, fs: float) -> pd.DataFrame:
-    """Cechy RR dla każdego uderzenia (w sekundach i jako proporcje).
-
-    Pierwsze i ostatnie uderzenie nie mają jednego z sąsiadów – uzupełniamy
-    je wartością sąsiedniego odstępu, żeby nie tracić uderzeń.
-    """
+    """Cechy RR każdego uderzenia; skrajne uderzenia dostają RR sąsiada."""
     rr = np.diff(peaks) / fs
-    pre = np.r_[rr[0], rr]                 # RR poprzedzający uderzenie
-    post = np.r_[rr, rr[-1]]               # RR następujący po uderzeniu
-    # średnia lokalna: ostatnie 10 odstępów poprzedzających (z bieżącym)
+    pre = np.r_[rr[0], rr]                 # RR przed
+    post = np.r_[rr, rr[-1]]               # RR po
+    # średnia z ostatnich 10 RR
     local = pd.Series(pre).rolling(10, min_periods=1).mean().to_numpy()
-    record_mean = np.median(rr)            # mediana – odporna na pojedyncze pauzy
+    record_mean = np.median(rr)            # mediana – pojedyncze pauzy jej nie ruszą
     return pd.DataFrame({
         "pre_rr": pre,
         "post_rr": post,
         "local_rr": local,
-        "pre_rr_norm": pre / record_mean,      # jak bardzo przedwcześnie?
+        "pre_rr_norm": pre / record_mean,      # jak bardzo za wcześnie
         "post_rr_norm": post / record_mean,
         "local_rr_norm": local / record_mean,
-        "pre_local_ratio": pre / local,        # przedwczesność względem ostatnich uderzeń
-        "post_pre_ratio": post / pre,          # pauza wyrównawcza po pobudzeniu
+        "pre_local_ratio": pre / local,        # za wcześnie vs ostatnie uderzenia
+        "post_pre_ratio": post / pre,          # pauza wyrównawcza
     })
 
 
 def morphology_features(clean: np.ndarray, peaks: np.ndarray, fs: float) -> pd.DataFrame:
-    """Cechy kształtu QRS, znormalizowane względem typowego uderzenia pacjenta."""
+    """Kształt QRS względem typowego uderzenia pacjenta."""
     beats = _windows(clean, peaks, fs, BEAT_WIN)
     qrs = _windows(clean, peaks, fs, QRS_WIN)
 
-    # Usunięcie przesunięcia linii bazowej: odejmujemy medianę okna uderzenia
+    # odejmuję linię bazową (mediana okna)
     baseline = np.median(beats, axis=1, keepdims=True)
     beats = beats - baseline
     qrs = qrs - baseline
 
-    # Typowe uderzenie pacjenta = mediana wszystkich uderzeń w nagraniu
-    # (większość uderzeń jest normalna, więc mediana to "normalny" kształt)
+    # wzorzec pacjenta = mediana uderzeń
+    # (większość to N, więc to "normalny" kształt)
     template = np.median(beats, axis=0)
     scale = np.max(np.abs(template)) or 1.0
 
-    # Korelacja każdego uderzenia z wzorcem: ~1 = kształt typowy dla pacjenta
+    # korelacja ze wzorcem: ~1 = typowe uderzenie
     b = beats - beats.mean(axis=1, keepdims=True)
     t = template - template.mean()
     corr = (b @ t) / (np.linalg.norm(b, axis=1) * np.linalg.norm(t) + 1e-12)
 
-    # Szerokość QRS: czas, w którym |sygnał| > 30% maksimum w oknie QRS
+    # szerokość QRS: czas, gdy |sygnał| > 30% maksimum
     abs_qrs = np.abs(qrs)
     width = (abs_qrs > 0.3 * abs_qrs.max(axis=1, keepdims=True)).sum(axis=1) / fs
 
@@ -99,13 +85,13 @@ def morphology_features(clean: np.ndarray, peaks: np.ndarray, fs: float) -> pd.D
     df = pd.DataFrame({
         "template_corr": corr,
         "qrs_width": width,
-        "r_amp": qrs_n.max(axis=1),               # największe wychylenie dodatnie
-        "s_amp": qrs_n.min(axis=1),               # największe wychylenie ujemne
+        "r_amp": qrs_n.max(axis=1),               # max w górę
+        "s_amp": qrs_n.min(axis=1),               # max w dół
         "qrs_energy": np.sum(qrs_n ** 2, axis=1) / qrs_n.shape[1],
         "beat_diff": np.sqrt(np.mean(((beats - template) / scale) ** 2, axis=1)),
     })
 
-    # Kształt QRS zmniejszony do N_QRS_POINTS punktów (średnie w przedziałach)
+    # QRS uśredniony do N_QRS_POINTS punktów
     chunks = np.array_split(np.arange(qrs_n.shape[1]), N_QRS_POINTS)
     for k, ch in enumerate(chunks):
         df[f"qrs_{k:02d}"] = qrs_n[:, ch].mean(axis=1)
@@ -113,11 +99,7 @@ def morphology_features(clean: np.ndarray, peaks: np.ndarray, fs: float) -> pd.D
 
 
 def extract_features(ecg: np.ndarray, fs: float, peaks: np.ndarray):
-    """Pełny zestaw cech dla uderzeń w nagraniu.
-
-    Zwraca (DataFrame cech, wyrównane pozycje szczytów).
-    Wymaga co najmniej 3 uderzeń.
-    """
+    """Wszystkie cechy. Zwraca (cechy, wyrównane szczyty). Min. 3 uderzenia."""
     clean = bandpass(ecg, fs)
     peaks = align_peaks(clean, np.asarray(peaks, dtype=int), fs)
     feats = pd.concat([rr_features(peaks, fs),

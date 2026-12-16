@@ -4,33 +4,25 @@ from .filters import bandpass
 
 
 def adaptive_peaks(mwi: np.ndarray, fs: float):
-    """Wybiera piki QRS z sygnału po całkowaniu progami adaptacyjnymi.
+    """Progi adaptacyjne z Pan & Tompkins (1985), tylko na mwi.
 
-    Wersja reguł z pracy Pan & Tompkins (1985), uproszczona do jednego
-    sygnału (mwi):
-    - SPKI – bieżący poziom pików uznanych za QRS,
-    - NPKI – bieżący poziom pików uznanych za szum,
-    - próg THR1 = NPKI + 0.25 * (SPKI - NPKI), próg niższy THR2 = 0.5 * THR1.
-    Oba poziomy aktualizujemy średnią wykładniczą (nowy pik ma wagę 1/8),
-    więc próg "podąża" za amplitudą sygnału zamiast być stały dla nagrania.
-
-    Searchback: gdy od ostatniego QRS minęło > 1.66 średniego RR,
-    wracamy i bierzemy największy pominięty pik powyżej THR2.
-
-    Zwraca (indeksy pików, przebieg progu THR1 – do wykresów).
+    SPKI / NPKI – poziom pików QRS / szumu (średnia wykładnicza, waga 1/8).
+    THR1 = NPKI + 0.25 * (SPKI - NPKI), THR2 = THR1 / 2.
+    Searchback: przerwa > 1.66 * śr. RR -> biorę największy pominięty pik > THR2.
+    Zwraca (piki, THR1 w czasie – do wykresów).
     """
-    refractory = int(0.2 * fs)                       # 200 ms okresu refrakcji
+    refractory = int(0.2 * fs)                       # 200 ms refrakcji
     candidates, _ = find_peaks(mwi, distance=refractory)
 
-    # Inicjalizacja na pierwszych 2 sekundach sygnału
+    # start: pierwsze 2 s
     learn = mwi[: int(2 * fs)]
     spki = 0.25 * learn.max()
     npki = 0.5 * learn.mean()
     thr1 = npki + 0.25 * (spki - npki)
 
-    qrs = []                 # zaakceptowane piki
-    rr_recent = []           # ostatnie 8 odstępów RR (w próbkach)
-    skipped = []             # piki odrzucone od ostatniego QRS (do searchback)
+    qrs = []                 # przyjęte piki
+    rr_recent = []           # ostatnie 8 RR (w próbkach)
+    skipped = []             # odrzucone od ostatniego QRS
     thr_trace = np.zeros_like(mwi)
     last_idx = 0
 
@@ -39,7 +31,7 @@ def adaptive_peaks(mwi: np.ndarray, fs: float):
         last_idx = c
         pk = mwi[c]
 
-        # Searchback: zbyt długa przerwa od ostatniego QRS?
+        # searchback – za długa przerwa?
         if qrs and rr_recent:
             rr_avg = np.mean(rr_recent)
             if c - qrs[-1] > 1.66 * rr_avg:
@@ -50,7 +42,7 @@ def adaptive_peaks(mwi: np.ndarray, fs: float):
                     best = max(cands, key=lambda s: mwi[s])
                     rr_recent = (rr_recent + [best - qrs[-1]])[-8:]
                     qrs.append(best)
-                    # pik z searchbacku aktualizuje SPKI z większą wagą
+                    # pik z searchbacku liczy się mocniej
                     spki = 0.25 * mwi[best] + 0.75 * spki
                     skipped = [s for s in skipped if s > best]
 
@@ -71,28 +63,25 @@ def adaptive_peaks(mwi: np.ndarray, fs: float):
 
 
 def pan_tompkins(ecg: np.ndarray, fs: float):
-    """Wykrywa szczyty R algorytmem Pana-Tompkinsa.
-
-    Zwraca indeksy szczytów R oraz sygnał po całkowaniu (mwi).
-    """
+    """Szczyty R algorytmem Pana-Tompkinsa. Zwraca (r_peaks, mwi)."""
     clean = bandpass(ecg, fs)                         # 0.5–40 Hz, do kroku 6
 
-    # 1. Filtr pasmowy 5–15 Hz: pasmo, w którym skupia się energia QRS
+    # 1. 5–15 Hz – tu jest energia QRS
     filtered = bandpass(ecg, fs, low=5.0, high=15.0)
-    # 2. Pochodna: wzmacnia strome zbocza QRS
+    # 2. pochodna – strome zbocza QRS
     deriv = np.gradient(filtered)
-    # 3. Kwadrat: wszystko dodatnie, duże wartości rosną najbardziej
+    # 3. kwadrat – duże wartości rosną najbardziej
     squared = deriv ** 2
-    # 4. Całkowanie w oknie 150 ms (średnia krocząca)
+    # 4. średnia krocząca 150 ms
     win = int(0.150 * fs)
     mwi = np.convolve(squared, np.ones(win) / win, mode="same")
 
-    # 5. Wybór pików progami adaptacyjnymi (wcześniej: stały próg
-    #    0.3 * percentyl 99 – zawodził, gdy kilka ogromnych zespołów
-    #    komorowych lub artefaktów zawyżało percentyl, np. nagranie 228)
+    # 5. progi adaptacyjne (stały próg 0.3 * p99 padał,
+    #    gdy kilka ogromnych QRS zawyżało percentyl,
+    #    np. nagranie 228)
     peaks, _ = adaptive_peaks(mwi, fs)
 
-    # 6. Doprecyzowanie: maksimum oczyszczonego EKG w oknie ±0.1 s
+    # 6. prawdziwy szczyt: max w ±0.1 s
     w = int(0.1 * fs)
     r_peaks = []
     for p in peaks:
