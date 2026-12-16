@@ -2,7 +2,7 @@ import numpy as np
 import wfdb
 import matplotlib.pyplot as plt
 from filters import bandpass
-from detection import pan_tompkins
+from detection import adaptive_peaks, pan_tompkins
 
 record = wfdb.rdrecord("data/mitdb/100")
 ann = wfdb.rdann("data/mitdb/100", "atr")
@@ -16,7 +16,7 @@ squared = deriv ** 2
 
 # Wynik całego algorytmu
 r_peaks, mwi = pan_tompkins(ecg, fs)
-threshold = 0.3 * np.percentile(mwi, 99)
+_, threshold = adaptive_peaks(mwi, fs)                     # próg adaptacyjny (zmienny w czasie)
 clean = bandpass(ecg, fs)
 
 # Pierwsze 10 sekund
@@ -39,7 +39,7 @@ axes[2].plot(t, squared[:n])
 axes[2].set_title("3. Kwadrat")
 
 axes[3].plot(t, mwi[:n])
-axes[3].axhline(threshold, color="r", linestyle="--", label="Próg")
+axes[3].plot(t, threshold[:n], color="r", linestyle="--", label="Próg adaptacyjny")
 axes[3].set_title("4. Całkowanie w oknie 150 ms")
 axes[3].legend()
 
