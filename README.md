@@ -104,7 +104,7 @@ cross-validation (`GroupKFold`). DS2 was never used to choose any parameter.
 
 HRV is computed from NN intervals: RR intervals between two normal beats, after removing
 physiologically implausible values and outliers (> 20 % from the local median).
-Running the full pipeline (our detector, without beat labels) and comparing it with the reference
+Running the full pipeline (my detector, without beat labels) and comparing it with the reference
 annotations over 44 records gives these median absolute errors: **heart rate 0.08 bpm,
 SDNN 2.6 ms, RMSSD 4.5 ms, pNN50 0.8 %**. Errors are much larger in records with frequent
 ectopic beats (e.g. 208, 233), which is why the dashboard uses the classifier's labels to exclude
@@ -179,7 +179,7 @@ Code comments and docstrings are written in Polish, my native language.
 Requires **Python ≥ 3.12**.
 
 ```bash
-git clone https://github.com/<your-username>/ecg-analyzer.git && cd ecg-analyzer
+git clone https://github.com/0ladom/ecg-analyzer.git && cd ecg-analyzer
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt          # also installs this package (pip install -e .)
